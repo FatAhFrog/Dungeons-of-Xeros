@@ -58,6 +58,53 @@
       [TILE.STORAGE_CHEST]: "#b45309"
     };
 
+    const GRASS_ASSET_PATH = "ASSETS/DungeonAssets/GRASS/";
+    const GRASS_ALTERNATE_FILES = [
+      "tile-1-1.png",
+      "tile-1-2.png",
+      "tile-1-3.png",
+      "tile-2-1.png",
+      "tile-2-2.png",
+      "tile-2-3.png",
+      "tile-3-2.png",
+      "tile-3-3.png"
+    ];
+
+    function loadGrassImage(fileName) {
+      const image = new Image();
+      image.addEventListener("error", () => {
+        console.error(`Failed to load grass tile asset: ${GRASS_ASSET_PATH}${fileName}`);
+      });
+      image.src = `${GRASS_ASSET_PATH}${fileName}`;
+      return image;
+    }
+
+    const grassDefaultImage = loadGrassImage("Grass_DEFAULT.png");
+    const grassAlternateImages = GRASS_ALTERNATE_FILES.map(loadGrassImage);
+
+    function hashTileCoordinates(tx, ty) {
+      let hash = Math.imul(tx, 374761393) ^ Math.imul(ty, 668265263);
+      hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
+      return (hash ^ (hash >>> 16)) >>> 0;
+    }
+
+    function getGrassTileImage(tx, ty) {
+      const hash = hashTileCoordinates(tx, ty);
+      if ((hash & 7) !== 0) return grassDefaultImage;
+      return grassAlternateImages[(hash >>> 3) % grassAlternateImages.length];
+    }
+
+    function drawGrassTile(sx, sy, ts, tx, ty) {
+      const image = getGrassTileImage(tx, ty);
+      if (!image.complete || image.naturalWidth === 0) return false;
+
+      const smoothingEnabled = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(image, sx, sy, ts + 0.5, ts + 0.5);
+      ctx.imageSmoothingEnabled = smoothingEnabled;
+      return true;
+    }
+
     function isSolidTile(id) {
       return id === TILE.WALL || id === TILE.WINDOW || id === TILE.WATER ||
              id === TILE.TREE || id === TILE.CHEST || id === TILE.CABINET ||
@@ -1514,7 +1561,11 @@
               continue;
             }
 
-            if (TILE_COLORS[id]) {
+            if (id === TILE.GRASS) {
+              ctx.fillStyle = TILE_COLORS[id];
+              ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
+              drawGrassTile(sx, sy, ts, tx, ty);
+            } else if (TILE_COLORS[id]) {
               ctx.fillStyle = TILE_COLORS[id];
               ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
             }
