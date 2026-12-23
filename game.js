@@ -58,16 +58,16 @@
       [TILE.STORAGE_CHEST]: "#b45309"
     };
 
-    const GRASS_ASSET_PATH = "ASSETS/DungeonAssets/GRASS/";
+    const GRASS_ASSET_PATH = "DungeonAssets/GRASS/";
     const GRASS_ALTERNATE_FILES = [
-      "tile-1-1.png",
-      "tile-1-2.png",
-      "tile-1-3.png",
-      "tile-2-1.png",
-      "tile-2-2.png",
-      "tile-2-3.png",
-      "tile-3-2.png",
-      "tile-3-3.png"
+      "pixel-tileset.png",
+      "pixel-tileset(1).png",
+      "pixel-tileset(3).png",
+      "pixel-tileset(4).png",
+      "pixel-tileset(5).png",
+      "pixel-tileset(6).png",
+      "pixel-tileset(7).png",
+      "pixel-tileset(8).png"
     ];
 
     function loadGrassImage(fileName) {
@@ -79,7 +79,7 @@
       return image;
     }
 
-    const grassDefaultImage = loadGrassImage("Grass_DEFAULT.png");
+    const grassDefaultImage = loadGrassImage("GRASS_DEFAULT.png");
     const grassAlternateImages = GRASS_ALTERNATE_FILES.map(loadGrassImage);
 
     function hashTileCoordinates(tx, ty) {
