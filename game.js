@@ -82,6 +82,73 @@
     const grassDefaultImage = loadGrassImage("GRASS_DEFAULT.png");
     const grassAlternateImages = GRASS_ALTERNATE_FILES.map(loadGrassImage);
 
+    class SimplexNoise {
+      constructor(seed = 0x2f6e2b1) {
+        const permutation = Array.from({ length: 256 }, (_, index) => index);
+        let state = seed >>> 0;
+        const random = () => {
+          state += 0x6d2b79f5;
+          let value = state;
+          value = Math.imul(value ^ (value >>> 15), value | 1);
+          value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+          return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+        };
+
+        for (let i = 255; i > 0; i--) {
+          const j = Math.floor(random() * (i + 1));
+          [permutation[i], permutation[j]] = [permutation[j], permutation[i]];
+        }
+
+        this.permutation = new Uint8Array(512);
+        for (let i = 0; i < 512; i++) this.permutation[i] = permutation[i & 255];
+      }
+
+      noise2D(x, y) {
+        const F2 = 0.5 * (Math.sqrt(3) - 1);
+        const G2 = (3 - Math.sqrt(3)) / 6;
+        const s = (x + y) * F2;
+        const i = Math.floor(x + s);
+        const j = Math.floor(y + s);
+        const t = (i + j) * G2;
+        const x0 = x - (i - t);
+        const y0 = y - (j - t);
+        const i1 = x0 > y0 ? 1 : 0;
+        const j1 = x0 > y0 ? 0 : 1;
+        const x1 = x0 - i1 + G2;
+        const y1 = y0 - j1 + G2;
+        const x2 = x0 - 1 + 2 * G2;
+        const y2 = y0 - 1 + 2 * G2;
+        const ii = i & 255;
+        const jj = j & 255;
+        const gi0 = this.permutation[ii + this.permutation[jj]] % 12;
+        const gi1 = this.permutation[ii + i1 + this.permutation[jj + j1]] % 12;
+        const gi2 = this.permutation[ii + 1 + this.permutation[jj + 1]] % 12;
+        const gradients = [
+          [1, 1], [-1, 1], [1, -1], [-1, -1],
+          [1, 0], [-1, 0], [1, 0], [-1, 0],
+          [0, 1], [0, -1], [0, 1], [0, -1]
+        ];
+
+        const gradient = (index, px, py) =>
+          gradients[index][0] * px + gradients[index][1] * py;
+        const contribution = (t0, px, py, index) =>
+          t0 < 0 ? 0 : t0 * t0 * t0 * t0 * gradient(index, px, py);
+
+        const t0 = 0.5 - x0 * x0 - y0 * y0;
+        const t1 = 0.5 - x1 * x1 - y1 * y1;
+        const t2 = 0.5 - x2 * x2 - y2 * y2;
+        return 70 * (
+          contribution(t0, x0, y0, gi0) +
+          contribution(t1, x1, y1, gi1) +
+          contribution(t2, x2, y2, gi2)
+        );
+      }
+    }
+
+    const roadNoise = new SimplexNoise(0x3c424d);
+    const ROAD_TILE_CACHE_LIMIT = 512;
+    const roadTileCache = new Map();
+
     function hashTileCoordinates(tx, ty) {
       let hash = Math.imul(tx, 374761393) ^ Math.imul(ty, 668265263);
       hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
@@ -114,26 +181,131 @@
       return mask;
     }
 
+    function getRoadShapeDistance(px, py, mask) {
+      const dx = px - 0.5;
+      const dy = py - 0.5;
+      const halfWidth = 0.3125;
+      let distance = Math.hypot(dx, dy) - halfWidth;
+
+      if ((mask & 1) && dy <= 0) distance = Math.min(distance, Math.abs(dx) - halfWidth);
+      if ((mask & 2) && dx >= 0) distance = Math.min(distance, Math.abs(dy) - halfWidth);
+      if ((mask & 4) && dy >= 0) distance = Math.min(distance, Math.abs(dx) - halfWidth);
+      if ((mask & 8) && dx <= 0) distance = Math.min(distance, Math.abs(dy) - halfWidth);
+      return distance;
+    }
+
+    function getRoadNoise(x, y) {
+      return roadNoise.noise2D(x, y) * 0.7 +
+             roadNoise.noise2D(x * 2.17 + 19.3, y * 2.17 - 11.7) * 0.3;
+    }
+
+    function parseHexColor(hex) {
+      const value = Number.parseInt(hex.slice(1), 16);
+      return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+    }
+
+    function createRoadTileCanvas(mask, tx, ty, grassImage) {
+      const size = 64;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const tileCtx = canvas.getContext("2d");
+      tileCtx.imageSmoothingEnabled = false;
+      tileCtx.drawImage(grassImage, 0, 0, size, size);
+
+      const roadData = tileCtx.createImageData(size, size);
+      const tuftData = tileCtx.createImageData(size, size);
+      const roadColor = parseHexColor(TILE_COLORS[TILE.ROAD]);
+
+      for (let py = 0; py < size; py++) {
+        for (let px = 0; px < size; px++) {
+          const localX = (px + 0.5) / size;
+          const localY = (py + 0.5) / size;
+          const worldX = tx + localX;
+          const worldY = ty + localY;
+          const shapeDistance = getRoadShapeDistance(localX, localY, mask);
+          const edgeOffset = getRoadNoise(worldX * 0.18, worldY * 0.18) * 0.035;
+          const isRoad = mask === 15 || shapeDistance <= edgeOffset;
+          const index = (py * size + px) * 4;
+
+          if (isRoad) {
+            roadData.data[index] = roadColor[0];
+            roadData.data[index + 1] = roadColor[1];
+            roadData.data[index + 2] = roadColor[2];
+            roadData.data[index + 3] = 255;
+
+            const tuftNoise = getRoadNoise(worldX * 0.48 + 7.1, worldY * 0.48 - 3.7);
+            if (mask !== 15 && shapeDistance > -0.09 &&
+                shapeDistance < 0.12 && tuftNoise > 0.18) {
+              tuftData.data[index + 3] = 255;
+            }
+          }
+        }
+      }
+
+      const roadCanvas = document.createElement("canvas");
+      roadCanvas.width = size;
+      roadCanvas.height = size;
+      roadCanvas.getContext("2d").putImageData(roadData, 0, 0);
+      tileCtx.drawImage(roadCanvas, 0, 0);
+
+      const tuftMaskCanvas = document.createElement("canvas");
+      tuftMaskCanvas.width = size;
+      tuftMaskCanvas.height = size;
+      tuftMaskCanvas.getContext("2d").putImageData(tuftData, 0, 0);
+
+      const tuftCanvas = document.createElement("canvas");
+      tuftCanvas.width = size;
+      tuftCanvas.height = size;
+      const tuftCtx = tuftCanvas.getContext("2d");
+      tuftCtx.drawImage(grassImage, 0, 0, size, size);
+      tuftCtx.globalCompositeOperation = "destination-in";
+      tuftCtx.drawImage(tuftMaskCanvas, 0, 0);
+      tileCtx.drawImage(tuftCanvas, 0, 0);
+
+      return canvas;
+    }
+
+    function getRoadTileCanvas(mask, tx, ty, grassImage) {
+      const key = `${mask}:${tx},${ty}:${grassImage.src}`;
+      let canvas = roadTileCache.get(key);
+      if (canvas) return canvas;
+
+      canvas = createRoadTileCanvas(mask, tx, ty, grassImage);
+      if (roadTileCache.size >= ROAD_TILE_CACHE_LIMIT) {
+        roadTileCache.delete(roadTileCache.keys().next().value);
+      }
+      roadTileCache.set(key, canvas);
+      return canvas;
+    }
+
     function drawRoadTile(sx, sy, ts, tx, ty, layer) {
       const mask = getRoadTileMask(layer, tx, ty);
-      const roadWidth = ts * 0.625;
-      const halfWidth = roadWidth / 2;
-      const centerX = sx + ts / 2;
-      const centerY = sy + ts / 2;
+      const grassImage = getGrassTileImage(tx, ty);
+      if (!grassImage.complete || grassImage.naturalWidth === 0) {
+        const roadWidth = ts * 0.625;
+        const halfWidth = roadWidth / 2;
+        const centerX = sx + ts / 2;
+        const centerY = sy + ts / 2;
+        ctx.fillStyle = TILE_COLORS[TILE.GRASS];
+        ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
+        ctx.fillStyle = TILE_COLORS[TILE.ROAD];
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, halfWidth, 0, Math.PI * 2);
+        ctx.fill();
+        if (mask & 1) ctx.fillRect(centerX - halfWidth, sy, roadWidth, ts / 2);
+        if (mask & 2) ctx.fillRect(centerX, centerY - halfWidth, ts / 2, roadWidth);
+        if (mask & 4) ctx.fillRect(centerX - halfWidth, centerY, roadWidth, ts / 2);
+        if (mask & 8) ctx.fillRect(sx, centerY - halfWidth, ts / 2, roadWidth);
+        return false;
+      }
 
-      ctx.fillStyle = TILE_COLORS[TILE.GRASS];
-      ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
-      drawGrassTile(sx, sy, ts, tx, ty);
-
-      ctx.fillStyle = TILE_COLORS[TILE.ROAD];
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, halfWidth, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (mask & 1) ctx.fillRect(centerX - halfWidth, sy, roadWidth, ts / 2);
-      if (mask & 2) ctx.fillRect(centerX, centerY - halfWidth, ts / 2, roadWidth);
-      if (mask & 4) ctx.fillRect(centerX - halfWidth, centerY, roadWidth, ts / 2);
-      if (mask & 8) ctx.fillRect(sx, centerY - halfWidth, ts / 2, roadWidth);
+      const smoothingEnabled = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(getRoadTileCanvas(mask, tx, ty, grassImage),
+                    sx, sy, ts + 0.5, ts + 0.5);
+      ctx.imageSmoothingEnabled = smoothingEnabled;
+      return true;
     }
 
     function isSolidTile(id) {
