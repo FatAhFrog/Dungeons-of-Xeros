@@ -33,7 +33,7 @@
     const TILE_COLORS = {
       [TILE.EMPTY]: null,
       [TILE.GRASS]: "#2b4228",
-      [TILE.ROAD]: "#3c424d",
+      [TILE.ROAD]: "#75614b",
       [TILE.WATER]: "#2563eb",
       [TILE.PARK]: "#355e32",
       [TILE.TREE]: "#1e3a1e",
@@ -194,7 +194,7 @@
       return distance;
     }
 
-    function getRoadNoise(x, y) {
+    function getRoadEdgeNoise(x, y) {
       return roadNoise.noise2D(x, y) * 0.7 +
              roadNoise.noise2D(x * 2.17 + 19.3, y * 2.17 - 11.7) * 0.3;
     }
@@ -224,8 +224,9 @@
           const worldX = tx + localX;
           const worldY = ty + localY;
           const shapeDistance = getRoadShapeDistance(localX, localY, mask);
-          const edgeOffset = getRoadNoise(worldX * 0.18, worldY * 0.18) * 0.035;
-          const isRoad = mask === 15 || shapeDistance <= edgeOffset;
+          const edgeOffset = getRoadEdgeNoise(worldX * 0.12, worldY * 0.12) * 0.035;
+          const edgeDistance = shapeDistance - edgeOffset;
+          const isRoad = mask === 15 || edgeDistance <= 0;
           const index = (py * size + px) * 4;
 
           if (isRoad) {
@@ -234,9 +235,8 @@
             roadData.data[index + 2] = roadColor[2];
             roadData.data[index + 3] = 255;
 
-            const tuftNoise = getRoadNoise(worldX * 0.48 + 7.1, worldY * 0.48 - 3.7);
-            if (mask !== 15 && shapeDistance > -0.09 &&
-                shapeDistance < 0.12 && tuftNoise > 0.18) {
+            if (mask !== 15 && edgeDistance > -0.04 &&
+                edgeDistance <= 0) {
               tuftData.data[index + 3] = 255;
             }
           }
