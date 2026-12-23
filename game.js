@@ -82,6 +82,44 @@
     const grassDefaultImage = loadGrassImage("GRASS_DEFAULT.png");
     const grassAlternateImages = GRASS_ALTERNATE_FILES.map(loadGrassImage);
 
+    const ROAD_ASSET_PATH = "DungeonAssets/ROAD/";
+    const ROAD_TILE_VARIANTS = {
+      0:  ["pixel-tileset(5).png"],
+      1:  ["pixel-tileset(18).png"],
+      2:  ["pixel-tileset(14).png"],
+      3:  ["pixel-tileset(13).png"],
+      4:  ["pixel-tileset(3).png"],
+      5:  ["pixel-tileset(17).png"],
+      6:  ["pixel-tileset(13).png"],
+      7:  ["pixel-tileset(4).png", "pixel-tileset(7).png", "pixel-tileset(10).png", "pixel-tileset(21).png"],
+      8:  ["pixel-tileset(16).png"],
+      9:  ["pixel-tileset(11).png"],
+      10: ["pixel-tileset(15).png"],
+      11: ["pixel-tileset(12).png", "pixel-tileset(24).png", "pixel-tileset(25).png", "pixel-tileset(27).png"],
+      12: ["pixel-tileset(2).png"],
+      13: ["pixel-tileset(6).png", "pixel-tileset(8).png", "pixel-tileset(9).png", "pixel-tileset(20).png"],
+      14: ["pixel-tileset(1).png", "pixel-tileset(19).png", "pixel-tileset(22).png", "pixel-tileset(23).png"],
+      15: ["pixel-tileset(5).png", "pixel-tileset(26).png"]
+    };
+    const ROAD_TILE_ROTATIONS = {
+      6: 1
+    };
+
+    function loadRoadImage(fileName) {
+      const image = new Image();
+      image.addEventListener("error", () => {
+        console.error(`Failed to load road tile asset: ${ROAD_ASSET_PATH}${fileName}`);
+      });
+      image.src = `${ROAD_ASSET_PATH}${fileName}`;
+      return image;
+    }
+
+    const roadImages = new Map();
+    function getRoadImage(fileName) {
+      if (!roadImages.has(fileName)) roadImages.set(fileName, loadRoadImage(fileName));
+      return roadImages.get(fileName);
+    }
+
     function hashTileCoordinates(tx, ty) {
       let hash = Math.imul(tx, 374761393) ^ Math.imul(ty, 668265263);
       hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
@@ -101,6 +139,35 @@
       const smoothingEnabled = ctx.imageSmoothingEnabled;
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(image, sx, sy, ts + 0.5, ts + 0.5);
+      ctx.imageSmoothingEnabled = smoothingEnabled;
+      return true;
+    }
+
+    function getRoadTileMask(layer, tx, ty) {
+      let mask = 0;
+      if (getTile(layer, tx, ty - 1) === TILE.ROAD) mask |= 1;
+      if (getTile(layer, tx + 1, ty) === TILE.ROAD) mask |= 2;
+      if (getTile(layer, tx, ty + 1) === TILE.ROAD) mask |= 4;
+      if (getTile(layer, tx - 1, ty) === TILE.ROAD) mask |= 8;
+      return mask;
+    }
+
+    function drawRoadTile(sx, sy, ts, tx, ty, layer) {
+      const mask = getRoadTileMask(layer, tx, ty);
+      const variants = ROAD_TILE_VARIANTS[mask];
+      const hash = hashTileCoordinates(tx, ty);
+      const fileName = variants[(hash >>> 3) % variants.length];
+      const image = getRoadImage(fileName);
+      if (!image.complete || image.naturalWidth === 0) return false;
+
+      const smoothingEnabled = ctx.imageSmoothingEnabled;
+      const rotation = ROAD_TILE_ROTATIONS[mask] || 0;
+      ctx.imageSmoothingEnabled = false;
+      ctx.save();
+      ctx.translate(sx + ts / 2, sy + ts / 2);
+      ctx.rotate(rotation * Math.PI / 2);
+      ctx.drawImage(image, -ts / 2, -ts / 2, ts + 0.5, ts + 0.5);
+      ctx.restore();
       ctx.imageSmoothingEnabled = smoothingEnabled;
       return true;
     }
@@ -1565,6 +1632,10 @@
               ctx.fillStyle = TILE_COLORS[id];
               ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
               drawGrassTile(sx, sy, ts, tx, ty);
+            } else if (id === TILE.ROAD) {
+              ctx.fillStyle = TILE_COLORS[id];
+              ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
+              drawRoadTile(sx, sy, ts, tx, ty, player.layer);
             } else if (TILE_COLORS[id]) {
               ctx.fillStyle = TILE_COLORS[id];
               ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
