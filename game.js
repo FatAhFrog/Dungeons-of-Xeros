@@ -216,6 +216,7 @@
       const roadData = tileCtx.createImageData(size, size);
       const tuftData = tileCtx.createImageData(size, size);
       const roadColor = parseHexColor(TILE_COLORS[TILE.ROAD]);
+      const roadMask = new Uint8Array(size * size);
 
       for (let py = 0; py < size; py++) {
         for (let px = 0; px < size; px++) {
@@ -230,14 +231,33 @@
           const index = (py * size + px) * 4;
 
           if (isRoad) {
+            roadMask[py * size + px] = 1;
             roadData.data[index] = roadColor[0];
             roadData.data[index + 1] = roadColor[1];
             roadData.data[index + 2] = roadColor[2];
             roadData.data[index + 3] = 255;
+          }
+        }
+      }
 
-            if (mask !== 15 && edgeDistance > -0.04 &&
-                edgeDistance <= 0) {
-              tuftData.data[index + 3] = 255;
+      if (mask !== 15) {
+        for (let py = 0; py < size; py++) {
+          for (let px = 0; px < size; px++) {
+            const index = py * size + px;
+            if (!roadMask[index]) continue;
+
+            const touchesGrass =
+              (px > 0 && !roadMask[index - 1]) ||
+              (px + 1 < size && !roadMask[index + 1]) ||
+              (py > 0 && !roadMask[index - size]) ||
+              (py + 1 < size && !roadMask[index + size]) ||
+              (px === 0 && !(mask & 8)) ||
+              (px === size - 1 && !(mask & 2)) ||
+              (py === 0 && !(mask & 1)) ||
+              (py === size - 1 && !(mask & 4));
+
+            if (touchesGrass) {
+              tuftData.data[index * 4 + 3] = 255;
             }
           }
         }
