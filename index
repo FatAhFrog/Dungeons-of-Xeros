@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dungeons of Xeros</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="game.js" defer></script>
+</head>
+<body class="h-screen w-screen relative select-none">
+
+  <!-- Fullscreen Game Canvas -->
+  <canvas id="gameCanvas" class="w-full h-full"></canvas>
+
+  <!-- Top-Left Controls & Map Panel -->
+  <div class="glass-panel fixed top-3 left-3 z-20 w-72 rounded-xl p-3 shadow-2xl">
+    <div class="flex items-center justify-between mb-2">
+      <div class="font-mono-tech text-xs font-bold tracking-wider text-amber-300">NWA TILE RPG</div>
+      <span id="dataBadge" class="font-mono-tech text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">DEMO PATCH</span>
+    </div>
+
+    <div class="grid grid-cols-2 gap-1.5 mb-2">
+      <input id="latInput" type="text" value="36.3729" placeholder="Lat" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 font-mono-tech text-[11px] text-slate-200 focus:border-sky-400 outline-none" />
+      <input id="lonInput" type="text" value="-94.2088" placeholder="Lon" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 font-mono-tech text-[11px] text-slate-200 focus:border-sky-400 outline-none" />
+    </div>
+
+    <div class="flex gap-1 mb-2">
+      <button class="preset-btn flex-1 rounded bg-slate-800 hover:bg-slate-700 px-1.5 py-1 font-mono-tech text-[9px] text-slate-200 border border-slate-700" data-lat="36.3729" data-lon="-94.2088">Bentonville</button>
+      <button class="preset-btn flex-1 rounded bg-slate-800 hover:bg-slate-700 px-1.5 py-1 font-mono-tech text-[9px] text-slate-200 border border-slate-700" data-lat="36.0662" data-lon="-94.1656">Dickson St</button>
+      <button class="preset-btn flex-1 rounded bg-slate-800 hover:bg-slate-700 px-1.5 py-1 font-mono-tech text-[9px] text-slate-200 border border-slate-700" data-lat="36.3592" data-lon="-94.2855">Centerton</button>
+    </div>
+
+    <button id="fetchOsmBtn" class="w-full mb-2 rounded-lg bg-sky-600 hover:bg-sky-500 py-1.5 font-mono-tech text-[11px] font-bold text-white transition">
+      Fetch Live OSM
+    </button>
+
+    <div class="flex items-center justify-between mb-2 px-1">
+      <label class="flex items-center gap-2 cursor-pointer font-mono-tech text-[10px] text-slate-300">
+        <input id="ruinedToggle" type="checkbox" class="accent-amber-400" />
+        RUINED Buildings
+      </label>
+      <button id="exportJsonBtn" class="rounded bg-slate-800 hover:bg-slate-700 px-2 py-0.5 font-mono-tech text-[9px] text-amber-300 border border-slate-700">Export JSON</button>
+    </div>
+
+    <div class="grid grid-cols-2 gap-1">
+      <button id="tiledModeBtn" class="rounded bg-amber-500/20 border border-amber-400/60 py-1 font-mono-tech text-[10px] font-bold text-amber-200">Tiled Mode</button>
+      <button id="baseMapModeBtn" class="rounded bg-slate-800 border border-slate-700 py-1 font-mono-tech text-[10px] text-slate-300 hover:bg-slate-700">Base Map</button>
+    </div>
+  </div>
+
+  <!-- Top-Right Telemetry HUD -->
+  <div class="glass-panel fixed top-3 right-3 z-20 rounded-xl px-3 py-2 font-mono-tech text-[11px] flex flex-col gap-1 text-right">
+    <div><span class="text-slate-400">LAYER Y:</span> <span id="layerReadout" class="font-bold text-amber-300">0</span></div>
+    <div><span class="text-slate-400">TILE:</span> <span id="tileReadout" class="text-slate-200">0, 0</span></div>
+    <div><span class="text-slate-400">CHUNK:</span> <span id="chunkReadout" class="text-sky-300">0, 0</span></div>
+    <div id="statusMsg" class="text-[10px] text-emerald-300">Ready (Demo NWA Patch)</div>
+  </div>
+
+  <!-- Stair / Loot Contextual Prompts -->
+  <div id="stairPrompt" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-lg px-3 py-1.5 font-mono-tech text-xs text-amber-200 border border-amber-400/40">
+    STAIR: <span class="font-bold">Tap E/Space</span> = UP • <span class="font-bold">Double-Tap</span> = DOWN
+  </div>
+  <div id="lootPrompt" class="hidden fixed bottom-32 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-lg px-3 py-1.5 font-mono-tech text-xs text-fuchsia-200 border border-fuchsia-400/40">
+    Press <span class="font-bold">F</span> to Interact / Loot / Countertop
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-40 rounded-lg bg-slate-900/95 border border-amber-400/60 px-4 py-2 font-mono-tech text-xs text-amber-200 shadow-2xl"></div>
+
+  <!-- Rich Item Hover Tooltip -->
+  <div id="itemTooltip" class="hidden fixed z-50 pointer-events-none glass-panel rounded-lg px-3 py-2 shadow-2xl border border-amber-400/40 max-w-[230px]">
+    <div id="ttName" class="font-mono-tech text-xs font-bold text-amber-300"></div>
+    <div id="ttStats" class="font-mono-tech text-[10px] text-emerald-300 mt-0.5 hidden"></div>
+    <div id="ttDesc" class="font-mono-tech text-[10px] text-slate-300 mt-1 leading-snug"></div>
+  </div>
+
+  <!-- Custom Destroy Item Confirmation Modal -->
+  <div id="destroyModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl p-5 w-[320px] max-w-[92vw] shadow-2xl border border-rose-500/50 text-center">
+      <div class="font-mono-tech text-sm font-bold text-rose-300 mb-2">Destroy Item?</div>
+      <div id="destroyItemName" class="font-mono-tech text-xs text-slate-200 mb-4">It will be lost forever!</div>
+      <div class="flex gap-2 justify-center">
+        <button id="confirmDestroyBtn" class="flex-1 rounded-lg bg-rose-600 hover:bg-rose-500 py-1.5 font-mono-tech text-xs font-bold text-white transition">Yes, Destroy</button>
+        <button id="cancelDestroyBtn" class="flex-1 rounded-lg bg-slate-800 hover:bg-slate-700 py-1.5 font-mono-tech text-xs text-slate-300 border border-slate-700 transition">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Turn-Based Dice Combat Modal (1v1) -->
+  <div id="combatModal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl p-5 w-[400px] max-w-[95vw] shadow-2xl border border-rose-500/40">
+      <div class="flex items-center justify-between mb-3">
+        <span id="combatTitle" class="font-mono-tech text-sm font-bold text-rose-300">COMBAT</span>
+        <span id="combatTurnBadge" class="font-mono-tech text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/40">YOUR TURN</span>
+      </div>
+      <div class="grid grid-cols-2 gap-3 mb-3">
+        <div class="rounded-xl bg-slate-900/90 border border-slate-700 p-3 text-center">
+          <div class="text-2xl mb-1">🧑‍⚔️</div>
+          <div class="font-mono-tech text-xs font-bold text-sky-300">PLAYER</div>
+          <div id="combatPlayerHp" class="font-mono-tech text-xs text-slate-200 mt-1">HP: 20/20</div>
+          <div id="combatPlayerStats" class="font-mono-tech text-[9px] text-slate-400 mt-0.5">Roll: d10 + 0</div>
+        </div>
+        <div class="rounded-xl bg-slate-900/90 border border-slate-700 p-3 text-center">
+          <div id="combatEnemyIcon" class="text-2xl mb-1">💀</div>
+          <div id="combatEnemyName" class="font-mono-tech text-xs font-bold text-rose-300">SKELETON</div>
+          <div id="combatEnemyHp" class="font-mono-tech text-xs text-slate-200 mt-1">HP: 10/10</div>
+          <div id="combatEnemyRollDesc" class="font-mono-tech text-[9px] text-slate-400 mt-0.5">Roll: d10</div>
+        </div>
+      </div>
+      <div id="combatLog" class="h-24 overflow-y-auto rounded-lg bg-slate-950/80 border border-slate-800 p-2 font-mono-tech text-[10px] text-slate-300 mb-3 space-y-1"></div>
+      <div class="flex gap-2">
+        <button id="combatRollBtn" class="flex-1 rounded-lg bg-sky-600 hover:bg-sky-500 py-2 font-mono-tech text-xs font-bold text-white transition">Roll Dice (Attack)</button>
+        <button id="combatFleeBtn" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 font-mono-tech text-xs text-slate-300 border border-slate-700 transition">Flee</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Hotbar + Key Hints -->
+  <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5">
+    <div id="hotbar" class="glass-panel rounded-xl p-1.5 flex gap-1"></div>
+    <div class="font-mono-tech text-[10px] text-slate-400">
+      <span class="text-slate-200">WASD</span> Move • <span class="text-slate-200">1–9</span> Select • <span class="text-sky-300">I / Tab</span> Inventory & Gear • <span class="text-fuchsia-300">F</span> Loot / Counter • <span class="text-amber-300">Hold B</span> Break • <span class="text-emerald-300">P / Right-Click</span> Place
+    </div>
+  </div>
+
+  <!-- Inventory & Core Keeper-Style Equipment Modal -->
+  <div id="invModal" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl p-4 w-[480px] max-w-[95vw] shadow-2xl border border-slate-600/60">
+      <div class="flex items-center justify-between mb-3">
+        <span class="font-mono-tech text-sm font-bold text-slate-100">INVENTORY & EQUIPMENT</span>
+        <button id="closeInvBtn" class="rounded bg-slate-800 hover:bg-slate-700 px-2 py-0.5 font-mono-tech text-xs text-slate-300">ESC / I</button>
+      </div>
+
+      <!-- Equipment Panel (Core Keeper Layout) -->
+      <div class="mb-3 rounded-xl border border-slate-700/80 bg-slate-950/70 p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="font-mono-tech text-[10px] font-bold tracking-wider text-amber-300">EQUIPMENT</span>
+          <span class="font-mono-tech text-[9px] text-slate-400">Core Keeper Layout</span>
+        </div>
+        <div id="equipmentSlots" class="mx-auto w-fit"></div>
+      </div>
+
+      <!-- Main Backpack Grid (Slots 9..35) -->
+      <div id="inventoryGrid" class="grid grid-cols-9 gap-1 mb-3"></div>
+
+      <!-- Hotbar Mirror (Slots 0..8) -->
+      <div class="pt-2 border-t border-slate-700/80">
+        <div class="font-mono-tech text-[9px] text-slate-400 mb-1">HOTBAR</div>
+        <div id="inventoryHotbar" class="grid grid-cols-9 gap-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Storage Chest Modal (27-slot persistent container + Player Hotbar) -->
+  <div id="chestModal" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl p-4 w-[480px] max-w-[95vw] shadow-2xl border border-amber-500/50">
+      <div class="flex items-center justify-between mb-3">
+        <span class="font-mono-tech text-sm font-bold text-amber-300">📦 STORAGE CHEST</span>
+        <button id="closeChestBtn" class="rounded bg-slate-800 hover:bg-slate-700 px-2 py-0.5 font-mono-tech text-xs text-slate-300">ESC / F</button>
+      </div>
+      <div class="font-mono-tech text-[9px] text-slate-400 mb-1">CHEST STORAGE (27 SLOTS)</div>
+      <div id="chestGrid" class="grid grid-cols-9 gap-1 mb-3"></div>
+      <div class="pt-2 border-t border-slate-700/80">
+        <div class="font-mono-tech text-[9px] text-slate-400 mb-1">YOUR BACKPACK</div>
+        <div id="chestPlayerGrid" class="grid grid-cols-9 gap-1 mb-2"></div>
+        <div class="font-mono-tech text-[9px] text-slate-400 mb-1">YOUR HOTBAR</div>
+        <div id="chestPlayerHotbar" class="grid grid-cols-9 gap-1"></div>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
