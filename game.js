@@ -59,6 +59,7 @@
     };
 
     const GRASS_ASSET_PATH = "DungeonAssets/GRASS/";
+    const BUILDING_ASSET_PATH = "DungeonAssets/BUILDINGS/";
     const GRASS_ALTERNATE_FILES = [
       "pixel-tileset.png",
       "pixel-tileset(1).png",
@@ -69,6 +70,39 @@
       "pixel-tileset(7).png",
       "pixel-tileset(8).png"
     ];
+
+    function loadBuildingImage(fileName) {
+      const image = new Image();
+      image.addEventListener("error", () => {
+        console.error(`Failed to load building tile asset: ${BUILDING_ASSET_PATH}${fileName}`);
+      });
+      image.src = `${BUILDING_ASSET_PATH}${fileName}`;
+      return image;
+    }
+
+    const buildingImages = {
+      brick: loadBuildingImage("BRICK.png"),
+      ceiling: loadBuildingImage("CIELING.png"),
+      door: loadBuildingImage("DOOR.png"),
+      dungeonEntrance: loadBuildingImage("DUNGEON_ENTRANCE.png"),
+      glass: loadBuildingImage("GLASS.png"),
+      stairs: loadBuildingImage("STAIRS.png"),
+      woodFloor: loadBuildingImage("WOOD_FLOOR.png")
+    };
+
+    function drawBuildingImage(image, sx, sy, ts, rotation = 0) {
+      if (!image.complete || image.naturalWidth === 0) return false;
+
+      const smoothingEnabled = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.save();
+      ctx.translate(sx + ts / 2, sy + ts / 2);
+      ctx.rotate(rotation * Math.PI / 2);
+      ctx.drawImage(image, -ts / 2, -ts / 2, ts + 0.5, ts + 0.5);
+      ctx.restore();
+      ctx.imageSmoothingEnabled = smoothingEnabled;
+      return true;
+    }
 
     function loadGrassImage(fileName) {
       const image = new Image();
@@ -1490,6 +1524,21 @@
       document.getElementById("lootPrompt").classList.toggle("hidden", !findNearbyLootTile(tx, ty, player.layer));
     }
 
+    function getDoorRotation(tx, ty) {
+      const floorDirections = [
+        [1, 0, 2],
+        [-1, 0, 0],
+        [0, 1, 3],
+        [0, -1, 1]
+      ];
+      for (const [dx, dy, rotation] of floorDirections) {
+        if (getTile(player.layer, tx + dx, ty + dy) === TILE.FLOOR_INDOOR) {
+          return rotation;
+        }
+      }
+      return 0;
+    }
+
     function renderBaseMap(w, h, ts) {
       ctx.fillStyle = "#111827";
       ctx.fillRect(0, 0, w, h);
@@ -1557,8 +1606,10 @@
               if (player.layer > -1) {
                 const below = getTile(player.layer - 1, tx, ty);
                 if (below !== TILE.EMPTY && TILE_COLORS[below]) {
-                  ctx.fillStyle = TILE_COLORS[below];
-                  ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
+                  if (!drawBuildingImage(buildingImages.ceiling, sx, sy, ts)) {
+                    ctx.fillStyle = TILE_COLORS[below];
+                    ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
+                  }
                   ctx.fillStyle = "rgba(0,0,0,0.45)";
                   ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
                 }
@@ -1577,12 +1628,18 @@
               ctx.fillRect(sx, sy, ts + 0.5, ts + 0.5);
             }
 
-            if (id === TILE.DRAIN) {
-              ctx.strokeStyle = "#475569";
-              ctx.lineWidth = 2;
-              ctx.strokeRect(sx + 3, sy + 3, ts - 6, ts - 6);
-              ctx.fillStyle = "#090d16";
-              ctx.fillRect(sx + ts * 0.25, sy + ts * 0.25, ts * 0.5, ts * 0.5);
+            if (id === TILE.FLOOR_INDOOR) {
+              drawBuildingImage(buildingImages.woodFloor, sx, sy, ts);
+            } else if (id === TILE.WALL) {
+              drawBuildingImage(buildingImages.brick, sx, sy, ts);
+            } else if (id === TILE.WINDOW) {
+              drawBuildingImage(buildingImages.glass, sx, sy, ts);
+            } else if (id === TILE.DOOR) {
+              drawBuildingImage(buildingImages.door, sx, sy, ts, getDoorRotation(tx, ty));
+            } else if (id === TILE.STAIR) {
+              drawBuildingImage(buildingImages.stairs, sx, sy, ts);
+            } else if (id === TILE.DRAIN) {
+              drawBuildingImage(buildingImages.dungeonEntrance, sx, sy, ts);
             } else if (id === TILE.STORAGE_CHEST) {
               ctx.strokeStyle = "#fbbf24";
               ctx.lineWidth = 2;
